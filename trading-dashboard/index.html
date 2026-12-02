@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1017" />
+    <title>Market Agent — Gold & Nasdaq</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Market Agent home">
+          <span class="brand-mark">M</span>
+          <span>market<span class="brand-light">agent</span></span>
+        </a>
+        <div class="topbar-center">
+          <span class="status-dot"></span>
+          <span>Analysis engine ready</span>
+          <span class="status-divider">·</span>
+          <span class="demo-label">SIMULATED FEED</span>
+        </div>
+        <button class="upload-button" id="upload-trigger" type="button">
+          <span aria-hidden="true">↑</span> Import candles
+        </button>
+        <button class="demo-reset" id="demo-reset" type="button" hidden>Use demo data</button>
+        <input id="csv-input" type="file" accept=".csv,text/csv" hidden />
+      </header>
+
+      <main>
+        <section class="welcome-row">
+          <div>
+            <p class="eyebrow">MARKET OVERVIEW <span id="market-date"></span></p>
+            <h1>Gold &amp; Nasdaq</h1>
+            <p class="subheading">Technical setups, at a glance.</p>
+          </div>
+          <div class="timeframe-picker" role="group" aria-label="Chart timeframe">
+            <button type="button" data-timeframe="15m">15m</button>
+            <button type="button" data-timeframe="1h" class="selected">1h</button>
+            <button type="button" data-timeframe="4h">4h</button>
+          </div>
+        </section>
+
+        <div class="notice" role="note">
+          <span class="notice-icon" aria-hidden="true">i</span>
+          <span id="feed-notice"><strong>Demo mode:</strong> prices are simulated, not live market data. Import OHLC candles from your provider to analyze real data. No orders are placed.</span>
+          <button type="button" class="notice-close" aria-label="Dismiss notice">×</button>
+        </div>
+
+        <section class="market-grid" aria-label="Markets">
+          <button class="market-card active" type="button" data-market="XAUUSD">
+            <span class="market-card-top"><span class="ticker">XAUUSD</span><span class="market-tag">GOLD</span></span>
+            <span class="market-name">Gold / U.S. Dollar</span>
+            <span class="market-price" id="price-XAUUSD">—</span>
+            <span class="market-change" id="change-XAUUSD">—</span>
+            <svg class="sparkline" id="spark-XAUUSD" viewBox="0 0 160 42" aria-hidden="true"></svg>
+          </button>
+          <button class="market-card" type="button" data-market="NAS100">
+            <span class="market-card-top"><span class="ticker">NAS100</span><span class="market-tag">NASDAQ</span></span>
+            <span class="market-name">Nasdaq 100 CFD</span>
+            <span class="market-price" id="price-NAS100">—</span>
+            <span class="market-change" id="change-NAS100">—</span>
+            <svg class="sparkline" id="spark-NAS100" viewBox="0 0 160 42" aria-hidden="true"></svg>
+          </button>
+          <article class="metric-card">
+            <span class="metric-label">ACTIVE MARKET</span>
+            <strong id="active-market-name">Gold / U.S. Dollar</strong>
+            <span class="metric-sub" id="active-timeframe">1-hour candles</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">TREND BIAS</span>
+            <strong id="trend-bias">—</strong>
+            <span class="metric-sub">EMA 20 vs EMA 50</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">RSI (14)</span>
+            <strong id="rsi-value">—</strong>
+            <span class="metric-sub" id="rsi-caption">Momentum</span>
+          </article>
+        </section>
+
+        <section class="analysis-grid">
+          <article class="panel chart-panel">
+            <div class="panel-heading chart-heading">
+              <div>
+                <div class="heading-line">
+                  <h2 id="chart-market-name">Gold / U.S. Dollar</h2>
+                  <span class="chart-symbol" id="chart-symbol">XAUUSD</span>
+                </div>
+                <p id="chart-caption">Simulated price history · 1h</p>
+              </div>
+              <div class="chart-price">
+                <strong id="chart-price">—</strong>
+                <span id="chart-change">—</span>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <div class="chart-y-labels" id="chart-y-labels"></div>
+              <svg id="price-chart" viewBox="0 0 760 280" preserveAspectRatio="none" role="img" aria-label="Price chart"></svg>
+              <div class="chart-x-labels" id="chart-x-labels"></div>
+            </div>
+            <div class="chart-legend">
+              <span><i class="legend-price"></i> Close</span>
+              <span><i class="legend-ema"></i> EMA 20</span>
+              <span class="chart-source" id="chart-source">SIMULATED DATA</span>
+            </div>
+          </article>
+
+          <aside class="panel signal-panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">AGENT SIGNAL</p>
+                <h2>Trade setup</h2>
+              </div>
+              <span class="engine-badge">RULE-BASED</span>
+            </div>
+            <div class="signal-result" id="signal-result">
+              <span class="signal-icon" id="signal-icon">—</span>
+              <div>
+                <strong id="signal-title">Analyzing market</strong>
+                <span id="signal-description">Waiting for candle data</span>
+              </div>
+            </div>
+            <div class="levels" id="levels">
+              <div><span>Potential entry</span><strong id="entry-level">—</strong></div>
+              <div><span>Stop level</span><strong id="stop-level">—</strong></div>
+              <div><span>Target (2R)</span><strong id="target-level">—</strong></div>
+            </div>
+            <div class="signal-reason">
+              <span class="reason-icon" aria-hidden="true">✦</span>
+              <div><strong>Why this signal</strong><p id="signal-reason">The transparent EMA, RSI and ATR rules will be summarized here.</p></div>
+            </div>
+            <p class="risk-note">Educational technical analysis only. Signals are not personalized financial advice. Always verify independently.</p>
+          </aside>
+        </section>
+
+        <section class="lower-grid">
+          <article class="panel indicator-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">MARKET CONDITIONS</p><h2>Indicator snapshot</h2></div>
+            </div>
+            <div class="indicator-list">
+              <div class="indicator-row"><span><i class="indicator-dot blue"></i> EMA 20</span><strong id="ema-fast">—</strong><span id="ema-fast-state">—</span></div>
+              <div class="indicator-row"><span><i class="indicator-dot violet"></i> EMA 50</span><strong id="ema-slow">—</strong><span id="ema-slow-state">—</span></div>
+              <div class="indicator-row"><span><i class="indicator-dot amber"></i> ATR 14</span><strong id="atr-value">—</strong><span>Volatility</span></div>
+              <div class="indicator-row"><span><i class="indicator-dot green"></i> Candle data</span><strong id="candle-count">—</strong><span id="data-source-label">Demo set</span></div>
+            </div>
+          </article>
+          <article class="panel method-panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">HOW IT WORKS</p><h2>Transparent by design</h2></div>
+            </div>
+            <p>This prototype uses EMA 20/50 for trend, RSI 14 for momentum, and ATR 14 for risk levels. A setup appears only when the rules align; otherwise, the agent says <strong>WAIT</strong>.</p>
+            <div class="method-footer"><span class="status-dot"></span> No brokerage connection <span class="method-divider">·</span> No trades executed</div>
+          </article>
+        </section>
+      </main>
+      <footer>MARKET AGENT <span>·</span> SIMULATED DATA UNTIL A MARKET FEED IS CONNECTED</footer>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
