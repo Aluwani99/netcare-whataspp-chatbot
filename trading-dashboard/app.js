@@ -4,12 +4,24 @@ const instruments = {
 };
 const timeframeMs = { '15m': 15 * 60_000, '1h': 60 * 60_000, '4h': 4 * 60 * 60_000 };
 const timeframeNames = { '15m': '15-minute', '1h': '1-hour', '4h': '4-hour' };
-const appState = { market: 'XAUUSD', timeframe: '1h', dataMode: 'demo', imported: null };
+const appState = {
+  market: 'XAUUSD',
+  timeframe: '1h',
+  chartType: 'candles',
+  dataMode: 'demo',
+  imported: null,
+  analysis: null,
+  levelsEdited: false,
+  contractValues: { XAUUSD: '', NAS100: '' },
+};
 let toastTimer;
 
 const byId = (id) => document.getElementById(id);
 const formatPrice = (value) => Number.isFinite(value)
   ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  : '—';
+const formatZar = (value) => Number.isFinite(value)
+  ? new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 2 }).format(value)
   : '—';
 const pctChange = (values) => values.length > 1
   ? ((values.at(-1) / values[0] - 1) * 100)
@@ -79,6 +91,46 @@ function atr(candles, period = 14) {
   return recent.reduce((sum, value) => sum + value, 0) / period;
 }
 
+function getStrategies(candles) {
+  const closes = candles.map((candle) => candle.close);
+  const fast = ema(closes, 20);
+  const slow = ema(closes, 50);
+  const momentum = rsi(closes);
+  const trend = fast === null || slow === null
+    ? 'WAIT'
+    : fast > slow && closes.at(-1) > fast
+      ? 'LONG'
+      : fast < slow && closes.at(-1) < fast
+        ? 'SHORT'
+        : 'WAIT';
+  const reversal = momentum === null
+    ? 'WAIT'
+    : momentum < 30 ? 'LONG' : momentum > 70 ? 'SHORT' : 'WAIT';
+  let breakout = 'WAIT';
+  if (candles.length > 20) {
+    const channel = candles.slice(-21, -1);
+    if (candles.at(-1).close > Math.max(...channel.map((candle) => candle.high))) breakout = 'LONG';
+    if (candles.at(-1).close < Math.min(...channel.map((candle) => candle.low))) breakout = 'SHORT';
+  }
+  const macdValues = closes.map((_, index) => {
+    const history = closes.slice(0, index + 1);
+    const fastMacd = ema(history, 12);
+    const slowMacd = ema(history, 26);
+    return fastMacd === null || slowMacd === null ? null : fastMacd - slowMacd;
+  }).filter(Number.isFinite);
+  const macdSignal = ema(macdValues, 9);
+  const macd = macdValues.at(-1);
+  const previousMacd = macdValues.at(-2);
+  const momentumTrend = macd === undefined || macdSignal === null || previousMacd === undefined
+    ? 'WAIT'
+    : macd > macdSignal && macd > previousMacd
+      ? 'LONG'
+      : macd < macdSignal && macd < previousMacd
+        ? 'SHORT'
+        : 'WAIT';
+  return { trend, reversal, breakout, momentum: momentumTrend };
+}
+
 function analyze(candles) {
   const closes = candles.map((candle) => candle.close);
   const fast = ema(closes, 20);
@@ -87,7 +139,7 @@ function analyze(candles) {
   const volatility = atr(candles);
   const price = closes.at(-1);
   if ([fast, slow, momentum, volatility].some((value) => value === null)) {
-    return { fast, slow, momentum, volatility, price, direction: 'WAIT', reason: 'Import at least 51 complete candles to calculate all indicators.' };
+    return { fast, slow, momentum, volatility, price, direction: 'WAIT', reason: 'Import at least 50 complete candles to calculate all indicators.' };
   }
   const bullish = fast > slow && price > fast && momentum >= 52 && momentum <= 68;
   const bearish = fast < slow && price < fast && momentum >= 32 && momentum <= 48;
@@ -126,7 +178,11 @@ function renderChart(candles, analysis) {
   const visible = candles.slice(-80);
   const closes = visible.map((candle) => candle.close);
   const emaValues = visible.map((_, index) => ema(candles.slice(0, candles.length - visible.length + index + 1).map((candle) => candle.close), 20));
-  const allValues = [...closes, ...emaValues.filter(Number.isFinite)];
+  const allValues = [
+    ...closes,
+    ...emaValues.filter(Number.isFinite),
+    ...(appState.chartType === 'candles' ? visible.flatMap((candle) => [candle.high, candle.low]) : []),
+  ];
   const min = Math.min(...allValues);
   const max = Math.max(...allValues);
   const padding = (max - min) * 0.13 || max * 0.001;
@@ -141,13 +197,137 @@ function renderChart(candles, analysis) {
     const y = 10 + row * (height - 20) / 3;
     return `<line class="chart-gridline" x1="0" x2="${width}" y1="${y}" y2="${y}"/>`;
   }).join('');
-  svg.innerHTML = `<defs><linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#33d6a0" stop-opacity=".16"/><stop offset="100%" stop-color="#33d6a0" stop-opacity="0"/></linearGradient></defs>${grid}<path class="chart-area" d="${areaPath}"/><path class="chart-ema" d="${emaPath}"/><path class="chart-line" d="${closePath}"/><circle class="chart-last-dot" cx="${lastX}" cy="${lastY}" r="4"/>`;
+  if (appState.chartType === 'candles') {
+    const spacing = width / visible.length;
+    const bodyWidth = Math.max(2, spacing * 0.56);
+    const bars = visible.map((candle, index) => {
+      const x = (index + 0.5) * spacing;
+      const y = (value) => 8 + (chartMax - value) / (chartMax - chartMin) * (height - 16);
+      const candleClass = candle.close >= candle.open ? 'candle-up' : 'candle-down';
+      const bodyTop = Math.min(y(candle.open), y(candle.close));
+      const bodyHeight = Math.max(1, Math.abs(y(candle.open) - y(candle.close)));
+      return `<line class="candle-wick ${candleClass}" x1="${x}" x2="${x}" y1="${y(candle.high)}" y2="${y(candle.low)}"/><rect class="candle-body ${candleClass}" x="${x - bodyWidth / 2}" y="${bodyTop}" width="${bodyWidth}" height="${bodyHeight}"/>`;
+    }).join('');
+    svg.innerHTML = `${grid}${bars}<path class="chart-ema" d="${emaPath}"/>`;
+    svg.setAttribute('aria-label', `${instruments[appState.market].name} candlestick chart, ${appState.timeframe}`);
+  } else {
+    svg.innerHTML = `<defs><linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#33d6a0" stop-opacity=".16"/><stop offset="100%" stop-color="#33d6a0" stop-opacity="0"/></linearGradient></defs>${grid}<path class="chart-area" d="${areaPath}"/><path class="chart-ema" d="${emaPath}"/><path class="chart-line" d="${closePath}"/><circle class="chart-last-dot" cx="${lastX}" cy="${lastY}" r="4"/>`;
+    svg.setAttribute('aria-label', `${instruments[appState.market].name} line chart, ${appState.timeframe}`);
+  }
   byId('chart-y-labels').innerHTML = [chartMax, chartMax - (chartMax - chartMin) / 3, chartMin + (chartMax - chartMin) / 3, chartMin]
     .map((value) => `<span>${formatPrice(value)}</span>`).join('');
   const firstTime = new Date(visible[0].time);
   const lastTime = new Date(visible.at(-1).time);
   byId('chart-x-labels').innerHTML = `<span>${firstTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span><span>${firstTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span><span>${lastTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>`;
   byId('chart-price').textContent = formatPrice(analysis.price);
+}
+
+function miniCandles(candles) {
+  const visible = candles.slice(-24);
+  const width = 280;
+  const height = 72;
+  const min = Math.min(...visible.map((candle) => candle.low));
+  const max = Math.max(...visible.map((candle) => candle.high));
+  const range = max - min || 1;
+  const spacing = width / visible.length;
+  const bodyWidth = Math.max(2, spacing * 0.55);
+  const bars = visible.map((candle, index) => {
+    const x = (index + 0.5) * spacing;
+    const y = (value) => 5 + (max - value) / range * (height - 10);
+    const candleClass = candle.close >= candle.open ? 'candle-up' : 'candle-down';
+    const bodyTop = Math.min(y(candle.open), y(candle.close));
+    const bodyHeight = Math.max(1, Math.abs(y(candle.open) - y(candle.close)));
+    return `<line class="mini-wick ${candleClass}" x1="${x}" x2="${x}" y1="${y(candle.high)}" y2="${y(candle.low)}"/><rect class="mini-body ${candleClass}" x="${x - bodyWidth / 2}" y="${bodyTop}" width="${bodyWidth}" height="${bodyHeight}"/>`;
+  }).join('');
+  return `<svg class="timeframe-chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true"><line class="mini-gridline" x1="0" x2="${width}" y1="${height / 2}" y2="${height / 2}"/>${bars}</svg>`;
+}
+
+function signalChip(direction) {
+  const label = direction === 'LONG' ? 'LONG' : direction === 'SHORT' ? 'SHORT' : 'WAIT';
+  return `<span class="signal-chip ${label.toLowerCase()}">${label}</span>`;
+}
+
+function renderStrategyScanner() {
+  const rows = [];
+  const cards = [];
+  for (const symbol of Object.keys(instruments)) {
+    for (const timeframe of Object.keys(timeframeMs)) {
+      const candles = makeDemoCandles(symbol, timeframe);
+      const strategies = getStrategies(candles);
+      const selected = symbol === appState.market && timeframe === appState.timeframe;
+      const change = pctChange(candles.map((candle) => candle.close));
+      cards.push(`<button type="button" class="timeframe-card${selected ? ' selected' : ''}" data-scan-market="${symbol}" data-scan-timeframe="${timeframe}" aria-pressed="${selected}"><span class="timeframe-card-head"><strong>${symbol} · ${timeframe}</strong><span>${formatPrice(candles.at(-1).close)}</span></span><span class="timeframe-card-price">${change >= 0 ? '+' : ''}${change.toFixed(2)}% · simulated</span>${miniCandles(candles)}</button>`);
+      rows.push(`<tr><td>${symbol} · ${timeframe}</td><td>${signalChip(strategies.trend)}</td><td>${signalChip(strategies.reversal)}</td><td>${signalChip(strategies.breakout)}</td><td>${signalChip(strategies.momentum)}</td></tr>`);
+    }
+  }
+  byId('multi-timeframe-grid').innerHTML = cards.join('');
+  byId('strategy-table-body').innerHTML = rows.join('');
+  document.querySelectorAll('.timeframe-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      if (appState.dataMode === 'imported') {
+        showToast('Switch back to demo data before changing markets or timeframes.');
+        return;
+      }
+      appState.market = card.dataset.scanMarket;
+      appState.timeframe = card.dataset.scanTimeframe;
+      document.querySelectorAll('[data-timeframe]').forEach((button) => {
+        button.classList.toggle('selected', button.dataset.timeframe === appState.timeframe);
+      });
+      render();
+    });
+  });
+}
+
+function syncRiskLevels(analysis) {
+  if (appState.levelsEdited) return;
+  const { direction, price, volatility } = analysis;
+  const validSetup = (direction === 'LONG' || direction === 'SHORT') && Number.isFinite(volatility);
+  byId('risk-entry').value = validSetup ? price.toFixed(2) : '';
+  byId('risk-stop').value = validSetup ? (direction === 'LONG' ? price - 1.5 * volatility : price + 1.5 * volatility).toFixed(2) : '';
+  byId('risk-target').value = validSetup ? (direction === 'LONG' ? price + 3 * volatility : price - 3 * volatility).toFixed(2) : '';
+}
+
+function calculatePosition() {
+  const balance = Number(byId('risk-balance').value);
+  const riskPercent = Number(byId('risk-percent').value);
+  const usdZar = Number(byId('fx-rate').value);
+  const contractValue = Number(byId('contract-value').value);
+  const entry = Number(byId('risk-entry').value);
+  const stop = Number(byId('risk-stop').value);
+  const target = Number(byId('risk-target').value);
+  const values = [balance, riskPercent, usdZar, contractValue, entry, stop, target];
+  const valid = values.every((value) => Number.isFinite(value) && value > 0) && riskPercent <= 100;
+  const note = byId('risk-calculator-note');
+  if (!valid) {
+    ['zar-entry', 'zar-risk', 'position-size', 'zar-exposure', 'zar-loss', 'zar-reward', 'risk-reward']
+      .forEach((id) => { byId(id).textContent = '—'; });
+    note.textContent = 'Enter a positive balance, risk %, USD/ZAR rate, broker contract value, and valid entry, stop, and target levels.';
+    return;
+  }
+  const direction = entry > stop ? 'LONG' : entry < stop ? 'SHORT' : 'INVALID';
+  const targetIsValid = direction === 'LONG' ? target > entry : direction === 'SHORT' && target < entry;
+  if (direction === 'INVALID' || !targetIsValid) {
+    ['zar-entry', 'zar-risk', 'position-size', 'zar-exposure', 'zar-loss', 'zar-reward', 'risk-reward']
+      .forEach((id) => { byId(id).textContent = '—'; });
+    note.textContent = direction === 'INVALID'
+      ? 'Entry and stop must be different.'
+      : 'Target must be above entry for a long setup, or below entry for a short setup.';
+    return;
+  }
+  const riskBudget = balance * riskPercent / 100;
+  const lossPerLot = Math.abs(entry - stop) * contractValue * usdZar;
+  const lots = riskBudget / lossPerLot;
+  const lossAtStop = lossPerLot * lots;
+  const rewardAtTarget = Math.abs(target - entry) * contractValue * lots * usdZar;
+  const exposure = entry * contractValue * lots * usdZar;
+  byId('zar-entry').textContent = formatZar(entry * usdZar);
+  byId('zar-risk').textContent = formatZar(riskBudget);
+  byId('position-size').textContent = `${lots.toLocaleString('en-ZA', { maximumFractionDigits: 4 })} lots`;
+  byId('zar-exposure').textContent = formatZar(exposure);
+  byId('zar-loss').textContent = formatZar(lossAtStop);
+  byId('zar-reward').textContent = formatZar(rewardAtTarget);
+  byId('risk-reward').textContent = `1 : ${(rewardAtTarget / riskBudget).toFixed(2)}`;
+  note.textContent = 'Estimate uses your inputs only. It excludes margin, fees, spreads, slippage, minimum lot size, and broker volume steps.';
 }
 
 function renderSignal(analysis) {
@@ -178,10 +358,12 @@ function renderSignal(analysis) {
 function render() {
   const symbol = appState.market;
   const instrument = instruments[symbol];
+  document.querySelector('.app-shell').dataset.activeMarket = symbol;
   const candles = appState.dataMode === 'imported'
     ? appState.imported
     : makeDemoCandles(symbol, appState.timeframe);
   const analysis = analyze(candles);
+  appState.analysis = analysis;
   const change = pctChange(candles.map((candle) => candle.close));
   const changeText = `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`;
   const formattedPrice = formatPrice(analysis.price);
@@ -202,7 +384,16 @@ function render() {
   byId('active-timeframe').textContent = `${timeframeNames[appState.timeframe]} candles`;
   byId('chart-market-name').textContent = instrument.name;
   byId('chart-symbol').textContent = symbol;
+  byId('contract-value-label').textContent = symbol === 'XAUUSD'
+    ? 'Gold contract value (USD per $1 move per lot)'
+    : 'NAS100 value (USD per 1-point move per lot)';
+  byId('contract-value').value = appState.contractValues[symbol];
+  syncRiskLevels(analysis);
   byId('chart-caption').textContent = `${appState.dataMode === 'demo' ? 'Simulated price history' : 'Imported price history'} · ${appState.timeframe}`;
+  document.querySelectorAll('[data-chart-type]').forEach((button) => {
+    button.classList.toggle('selected', button.dataset.chartType === appState.chartType);
+  });
+  byId('chart-legend-kind').textContent = appState.chartType === 'candles' ? 'Candles' : 'Close';
   byId('chart-change').textContent = changeText;
   byId('chart-change').style.color = change < 0 ? 'var(--red)' : 'var(--green)';
   byId('chart-source').textContent = appState.dataMode === 'demo' ? 'SIMULATED DATA' : 'IMPORTED DATA';
@@ -212,6 +403,7 @@ function render() {
   byId('candle-count').textContent = `${candles.length}`;
   renderChart(candles, analysis);
   renderSignal(analysis);
+  renderStrategyScanner();
 
   const notice = byId('feed-notice');
   if (appState.dataMode === 'imported') {
@@ -220,6 +412,7 @@ function render() {
     notice.innerHTML = '<strong>Demo mode:</strong> prices are simulated, not live market data. Import OHLC candles from your provider to analyze real data. No orders are placed.';
   }
   byId('chart-price').textContent = formattedPrice;
+  calculatePosition();
 }
 
 function parseCsv(text) {
@@ -285,6 +478,37 @@ document.querySelectorAll('[data-timeframe]').forEach((button) => {
     appState.timeframe = button.dataset.timeframe;
     render();
   });
+});
+
+document.querySelectorAll('[data-chart-type]').forEach((button) => {
+  button.addEventListener('click', () => {
+    appState.chartType = button.dataset.chartType;
+    render();
+  });
+});
+
+byId('contract-value').addEventListener('input', (event) => {
+  appState.contractValues[appState.market] = event.target.value;
+  calculatePosition();
+});
+['risk-balance', 'risk-percent', 'fx-rate'].forEach((id) => {
+  byId(id).addEventListener('input', calculatePosition);
+});
+['risk-entry', 'risk-stop', 'risk-target'].forEach((id) => {
+  byId(id).addEventListener('input', () => {
+    appState.levelsEdited = true;
+    calculatePosition();
+  });
+});
+byId('use-setup-levels').addEventListener('click', () => {
+  if (!appState.analysis || !['LONG', 'SHORT'].includes(appState.analysis.direction)) {
+    showToast('No long or short rule setup is active. Enter hypothetical levels manually.');
+    return;
+  }
+  appState.levelsEdited = false;
+  syncRiskLevels(appState.analysis);
+  appState.levelsEdited = true;
+  calculatePosition();
 });
 
 byId('upload-trigger').addEventListener('click', () => byId('csv-input').click());

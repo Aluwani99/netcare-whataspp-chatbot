@@ -3,20 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b1017" />
-    <title>Market Agent — Gold & Nasdaq</title>
+    <meta name="theme-color" content="#e9e4d7" />
+    <title>Market Fieldnotes — Gold & Nasdaq</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="#" aria-label="Market Agent home">
-          <span class="brand-mark">M</span>
-          <span>market<span class="brand-light">agent</span></span>
+        <a class="brand" href="#" aria-label="Market Fieldnotes home">
+          <span class="brand-mark">MF</span>
+          <span class="brand-copy">MARKET <strong>FIELDNOTES</strong></span>
         </a>
         <div class="topbar-center">
           <span class="status-dot"></span>
-          <span>Analysis engine ready</span>
+          <span>Rule engine ready</span>
           <span class="status-divider">·</span>
           <span class="demo-label">SIMULATED FEED</span>
         </div>
@@ -32,7 +32,7 @@
           <div>
             <p class="eyebrow">MARKET OVERVIEW <span id="market-date"></span></p>
             <h1>Gold &amp; Nasdaq</h1>
-            <p class="subheading">Technical setups, at a glance.</p>
+            <p class="subheading">Price action, observed. Setups, annotated.</p>
           </div>
           <div class="timeframe-picker" role="group" aria-label="Chart timeframe">
             <button type="button" data-timeframe="15m">15m</button>
@@ -89,9 +89,15 @@
                 </div>
                 <p id="chart-caption">Simulated price history · 1h</p>
               </div>
-              <div class="chart-price">
-                <strong id="chart-price">—</strong>
-                <span id="chart-change">—</span>
+              <div class="chart-toolbar">
+                <div class="chart-price">
+                  <strong id="chart-price">—</strong>
+                  <span id="chart-change">—</span>
+                </div>
+                <div class="chart-type-picker" role="group" aria-label="Chart style">
+                  <button type="button" data-chart-type="line">Line</button>
+                  <button type="button" data-chart-type="candles" class="selected">Candles</button>
+                </div>
               </div>
             </div>
             <div class="chart-wrap">
@@ -100,7 +106,7 @@
               <div class="chart-x-labels" id="chart-x-labels"></div>
             </div>
             <div class="chart-legend">
-              <span><i class="legend-price"></i> Close</span>
+              <span><i class="legend-price"></i> <span id="chart-legend-kind">Candles</span></span>
               <span><i class="legend-ema"></i> EMA 20</span>
               <span class="chart-source" id="chart-source">SIMULATED DATA</span>
             </div>
@@ -134,6 +140,60 @@
           </aside>
         </section>
 
+        <section class="panel multi-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">MULTI-TIMEFRAME</p><h2>Candlestick overview</h2></div>
+            <span class="chart-source">SIMULATED COMPARISON</span>
+          </div>
+          <p class="section-description">Select a chart to open that market and timeframe above. These six comparison charts use sample data.</p>
+          <div class="multi-grid" id="multi-timeframe-grid"></div>
+        </section>
+
+        <section class="panel strategy-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">STRATEGY SCANNER</p><h2>Starter strategy signals</h2></div>
+            <span class="engine-badge">4 RULE SETS · 6 CHARTS</span>
+          </div>
+          <p class="section-description">Compares trend-following, RSI reversal, channel breakout, and MACD momentum across both markets and all three timeframes. These sample signals are not exhaustive or validated trading advice.</p>
+          <div class="strategy-table-wrap">
+            <table class="strategy-table">
+              <thead><tr><th>Market · timeframe</th><th>EMA trend</th><th>RSI reversal</th><th>Channel breakout</th><th>MACD momentum</th></tr></thead>
+              <tbody id="strategy-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel risk-calculator">
+          <div class="panel-heading">
+            <div><p class="eyebrow">POSITION SIZING</p><h2>Risk calculator · ZAR</h2></div>
+            <span class="engine-badge">SCENARIO ONLY</span>
+          </div>
+          <p class="section-description">Calculates size from your account balance, risk limit, and broker contract values. It does not choose a “best” trade or place orders. Enter your broker’s exact values; missing inputs stay blank.</p>
+          <div class="risk-layout">
+            <div class="risk-inputs">
+              <label>Account balance (ZAR)<input id="risk-balance" type="number" min="0" step="any" placeholder="Enter balance" inputmode="decimal" /></label>
+              <label>Risk per trade (%)<input id="risk-percent" type="number" min="0" max="100" step="any" placeholder="Enter risk %" inputmode="decimal" /></label>
+              <label>USD/ZAR rate<input id="fx-rate" type="number" min="0" step="any" placeholder="Manual rate" inputmode="decimal" /></label>
+              <label><span id="contract-value-label">Contract value (USD)</span><input id="contract-value" type="number" min="0" step="any" placeholder="USD per price point per lot" inputmode="decimal" /></label>
+              <label>Entry price (USD)<input id="risk-entry" type="number" min="0" step="any" placeholder="From setup or enter" inputmode="decimal" /></label>
+              <label>Stop price (USD)<input id="risk-stop" type="number" min="0" step="any" placeholder="Enter stop" inputmode="decimal" /></label>
+              <label>Target price (USD)<input id="risk-target" type="number" min="0" step="any" placeholder="Enter target" inputmode="decimal" /></label>
+              <button type="button" class="use-setup-button" id="use-setup-levels">Use current rule setup levels</button>
+            </div>
+            <div class="risk-results" aria-live="polite">
+              <div><span>Entry converted to ZAR</span><strong id="zar-entry">—</strong></div>
+              <div><span>Risk budget</span><strong id="zar-risk">—</strong></div>
+              <div><span>Calculated position size</span><strong id="position-size">—</strong></div>
+              <div><span>Approx. notional exposure</span><strong id="zar-exposure">—</strong></div>
+              <div><span>Potential loss at stop</span><strong id="zar-loss">—</strong></div>
+              <div><span>Potential reward at target</span><strong id="zar-reward">—</strong></div>
+              <div><span>Risk / reward ratio</span><strong id="risk-reward">—</strong></div>
+              <p class="risk-calculator-note" id="risk-calculator-note">Enter every input, including your broker’s USD value per point per lot, to calculate. USD/ZAR must be kept current manually.</p>
+            </div>
+          </div>
+          <p class="risk-note">Illustrative arithmetic only, not financial advice or a recommended position. CFD margin, fees, spreads, slippage, and broker-specific contract rules are not included. Do not use sample data for live decisions.</p>
+        </section>
+
         <section class="lower-grid">
           <article class="panel indicator-panel">
             <div class="panel-heading">
@@ -150,7 +210,7 @@
             <div class="panel-heading">
               <div><p class="eyebrow">HOW IT WORKS</p><h2>Transparent by design</h2></div>
             </div>
-            <p>This prototype uses EMA 20/50 for trend, RSI 14 for momentum, and ATR 14 for risk levels. A setup appears only when the rules align; otherwise, the agent says <strong>WAIT</strong>.</p>
+            <p>This prototype is <strong>not connected to an AI model or live market feed</strong>. The main setup uses EMA 20/50, RSI 14, and ATR 14. The scanner compares four starter rules—EMA trend, RSI reversal, channel breakout, and MACD momentum—across six simulated market/timeframe charts.</p>
             <div class="method-footer"><span class="status-dot"></span> No brokerage connection <span class="method-divider">·</span> No trades executed</div>
           </article>
         </section>
